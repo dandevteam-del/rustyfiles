@@ -1,0 +1,44 @@
+# Zeus (OpulentBots) cloud build of the macOS app: runs upstream's own macos/build.sh on GitHub's macOS 26 runner,
+# with Rust from rust-lang (rustup), and uploads the ad-hoc-signed rustyfiles.app as an artifact. Manual trigger only.
+name: zeus-macos-build
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "commit to build (default: the branch head)"
+        required: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+      - name: Toolchain
+        run: |
+          echo "commit: $(git rev-parse HEAD)"
+          sw_vers; xcodebuild -version; swift --version
+          command -v rustup || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+          source "$HOME/.cargo/env" 2>/dev/null || true
+          rustup toolchain install stable --profile minimal
+          rustc --version; cargo --version
+      - name: Build (macos/build.sh release)
+        run: |
+          source "$HOME/.cargo/env" 2>/dev/null || true
+          bash macos/build.sh release
+      - name: Package
+        run: |
+          cd macos/build
+          ditto -c -k --keepParent rustyfiles.app rustyfiles-macos.zip
+          shasum -a 256 rustyfiles-macos.zip | tee rustyfiles-macos.zip.sha256
+          du -sh rustyfiles.app rustyfiles-macos.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rustyfiles-macos
+          path: |
+            macos/build/rustyfiles-macos.zip
+            macos/build/rustyfiles-macos.zip.sha256
+          retention-days: 14
